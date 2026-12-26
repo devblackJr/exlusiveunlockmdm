@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Announcement;
+use App\Models\Auth\User\User;
+use App\Support\Access;
+use App\Support\Attention;
+use App\Support\Membership;
+use App\Support\Menu;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class HomeController extends Controller
+{
+     public function frontend_home()
+    {
+        return view('welcome'); // adjust to your actual view
+    }
+    /** The public start page. Signed-in users go on to their home page. */
+    public function index(Request $request): View|RedirectResponse
+    {
+        if ($request->user()) {
+            return redirect()->route('user.dashboard');
+        }
+
+        return view('welcome');
+    }
+
+    /**
+     * Where a user starts: the areas their roles open, their membership, how well
+     * their account is protected, and the latest announcements.
+     */
+    public function home(Request $request, Menu $menu, Membership $membership, Access $access, Attention $attention): View
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return view('home', [
+            'user' => $user,
+            // An area the role opens but the plan does not (yet) is marked.
+            'areas' => array_map(fn (array $area) => $area + [
+                'needs_plan' => $area['can'] && $access->needsEntitlement($area['can'])
+                    && ! $access->decide($user, $area['can'])['allowed'],
+            ], $menu->areas()),
+            'administration' => $menu->administration(),
+            // What waits for this user in the administration, and where their work starts.
+            'attention' => $attention->for($user),
+            'quickActions' => $attention->quickActions($user),
+            'membership' => $membership->status($user),
+            'security' => [
+                'confirmed' => (bool) $user->confirmed,
+                'two_factor' => $user->hasEnabledTwoFactorAuthentication(),
+                'passkeys' => $user->passkeys()->exists(),
+            ],
+            'announcements' => $user->can('announcements.view') ? Announcement::latest()->limit(3)->get() : collect(),
+        ]);
+    }
+}
